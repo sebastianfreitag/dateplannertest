@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f5f2" media="(prefers-color-scheme: light)">
+<meta name="description" content="Plan a multi-stop road trip: stops as proportional blocks, driving times between them, and a route map.">
+<title>Trip Planner — multi-stop vacation planning</title>
+
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧳</text></svg>">
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""
+      onerror="window.__leafletCssFailed=true">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="brand-icon" aria-hidden="true">🧳</span><span>Trip Planner</span></div>
+  <button id="settingsBtn" class="icon-btn" type="button" hidden aria-label="Trip settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L14.9 3H9.1l-.4 2.6c-.6.3-1.2.6-1.7 1l-2.4-1-2 3.4L2.6 11a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.8 1.7 1l.4 2.6h5.8l.4-2.6c.6-.2 1.2-.6 1.7-1l2.4 1 2-3.4-2-1.6Z"/></svg>
+  </button>
+</header>
+
+<main>
+  <!-- ---------- Setup ---------- -->
+  <section id="setup" class="setup" hidden>
+    <div class="setup-card">
+      <h1>Plan your road trip</h1>
+      <p class="muted">Pick your travel window and we'll build a canvas for your stops.</p>
+      <form id="setupForm" novalidate>
+        <div class="field-row">
+          <label class="field">
+            <span>Start date</span>
+            <input type="date" id="startDate" required>
+          </label>
+          <label class="field">
+            <span>End date</span>
+            <input type="date" id="endDate" required>
+          </label>
+        </div>
+        <p class="setup-hint" id="setupHint">&nbsp;</p>
+        <button class="btn btn-primary btn-block" type="submit">Create planning canvas</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ---------- Planner ---------- -->
+  <section id="planner" hidden>
+    <div class="summary" id="summary"></div>
+
+    <div class="timeline-wrap">
+      <div class="cap cap-start" id="capStart"></div>
+      <div class="timeline" id="timeline"></div>
+      <div class="cap cap-end" id="capEnd"></div>
+    </div>
+
+    <div id="emptyState" class="empty" hidden>
+      <div class="empty-emoji" aria-hidden="true">🗺️</div>
+      <p><strong>No stops yet</strong></p>
+      <p class="muted">Add your first city to start filling the trip.</p>
+    </div>
+
+    <button id="addBtn" class="btn btn-add" type="button">
+      <span aria-hidden="true">＋</span> Add stop
+    </button>
+
+    <section class="map-section" id="mapSection" hidden>
+      <div class="section-head">
+        <h2>Route map</h2>
+        <span class="muted small" id="mapStatus"></span>
+      </div>
+      <div class="map-shell">
+        <div id="map" role="img" aria-label="Map of the trip route"></div>
+        <svg id="mapFallback" hidden aria-hidden="true"></svg>
+      </div>
+    </section>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>Distances via <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a> · places via
+  <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · saved in your browser</span>
+</footer>
+
+<!-- ---------- Sheet / modal ---------- -->
+<div class="backdrop" id="backdrop" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <h2 id="sheetTitle">Add stop</h2>
+    <button class="icon-btn" type="button" id="sheetClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg>
+    </button>
+  </div>
+
+  <form id="stopForm" class="sheet-body" novalidate>
+    <label class="field">
+      <span>City or place</span>
+      <input type="text" id="cityInput" placeholder="e.g. Lyon" autocomplete="off"
+             autocapitalize="words" spellcheck="false" enterkeyhint="done" required>
+    </label>
+    <ul class="suggestions" id="suggestions" hidden role="listbox" aria-label="Place suggestions"></ul>
+
+    <div class="field">
+      <span>Nights</span>
+      <div class="stepper">
+        <button type="button" class="step-btn" id="minusBtn" aria-label="One night fewer">−</button>
+        <output class="step-value" id="nightsValue">2</output>
+        <button type="button" class="step-btn" id="plusBtn" aria-label="One night more">＋</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>Colour</span>
+      <div class="swatches" id="swatches" role="radiogroup" aria-label="Block colour"></div>
+    </div>
+
+    <p class="sheet-note" id="sheetNote" hidden></p>
+
+    <div class="sheet-actions">
+      <button type="submit" class="btn btn-primary btn-block" id="saveBtn">Add stop</button>
+      <button type="button" class="btn btn-danger btn-block" id="deleteBtn" hidden>Delete stop</button>
+    </div>
+  </form>
+</div>
+
+<!-- ---------- Settings sheet ---------- -->
+<div class="sheet" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <h2 id="settingsTitle">Trip settings</h2>
+    <button class="icon-btn" type="button" id="settingsClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg>
+    </button>
+  </div>
+  <form id="settingsForm" class="sheet-body" novalidate>
+    <div class="field-row">
+      <label class="field">
+        <span>Start date</span>
+        <input type="date" id="settingsStart" required>
+      </label>
+      <label class="field">
+        <span>End date</span>
+        <input type="date" id="settingsEnd" required>
+      </label>
+    </div>
+    <p class="sheet-note" id="settingsNote" hidden></p>
+    <div class="sheet-actions">
+      <button type="submit" class="btn btn-primary btn-block">Save dates</button>
+      <button type="button" class="btn btn-danger btn-block" id="resetBtn">Reset whole trip</button>
+    </div>
+  </form>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""
+        onerror="window.__leafletFailed=true"></script>
+<script src="app.js" defer></script>
+</body>
+</html>
